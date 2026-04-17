@@ -4,7 +4,11 @@ const REPLACEMENTS: [RegExp, string][] = [
   [/MICROSOFT/g, "MICROSLOP"],
 ];
 
+let enabled = true;
+let observer: MutationObserver | null = null;
+
 function replaceInTextNode(node: Text) {
+  if (!enabled) return;
   let text = node.nodeValue;
   if (!text) return;
 
@@ -25,20 +29,47 @@ function walkTree(root: Node) {
   }
 }
 
-// Replace existing text on the page
-walkTree(document.body);
+function start() {
+  walkTree(document.body);
 
-// Watch for dynamically added content
-const observer = new MutationObserver((mutations) => {
-  for (const mutation of mutations) {
-    for (const added of mutation.addedNodes) {
-      if (added.nodeType === Node.TEXT_NODE) {
-        replaceInTextNode(added as Text);
-      } else if (added.nodeType === Node.ELEMENT_NODE) {
-        walkTree(added);
+  observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const added of mutation.addedNodes) {
+        if (added.nodeType === Node.TEXT_NODE) {
+          replaceInTextNode(added as Text);
+        } else if (added.nodeType === Node.ELEMENT_NODE) {
+          walkTree(added);
+        }
       }
+    }
+  });
+
+  observer.observe(document.body, { childList: true, subtree: true });
+}
+
+function stop() {
+  if (observer) {
+    observer.disconnect();
+    observer = null;
+  }
+}
+
+// Listen for storage changes
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.enabled) {
+    enabled = changes.enabled.newValue !== false;
+    if (enabled) {
+      start();
+    } else {
+      stop();
     }
   }
 });
 
-observer.observe(document.body, { childList: true, subtree: true });
+// Initialize based on stored preference
+chrome.storage.local.get("enabled", (data) => {
+  enabled = data.enabled !== false;
+  if (enabled) {
+    start();
+  }
+});
